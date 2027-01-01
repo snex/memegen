@@ -1,6 +1,7 @@
 import aiohttp
 import asyncio
 import re
+import struct
 import textwrap
 import urllib
 
@@ -10,6 +11,21 @@ from maubot import Plugin, MessageEvent
 from maubot.handlers import command
 
 THREAD = RelationType("m.thread")
+
+
+def _image_dimensions(image: bytes):
+    """Read the PNG or GIF canvas size without decoding the image."""
+    if len(image) >= 24 and image.startswith(b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR'):
+        width, height = struct.unpack_from('>II', image, 16)
+    elif len(image) >= 10 and image.startswith((b'GIF87a', b'GIF89a')):
+        width, height = struct.unpack_from('<HH', image, 6)
+    else:
+        return None, None
+
+    if 0 < width < 2**31 and 0 < height < 2**31:
+        return width, height
+    return None, None
+
 
 class Memegen(Plugin):
     async def start(self) -> None:
@@ -82,6 +98,7 @@ class Memegen(Plugin):
                     await evt.respond(f"Alt style '{text_arr[-1]}' not found. Try !meme help {template_name}")
                     return
             mxc_uri = await self.client.upload_media(image, mime_type=headers['content-type'], filename="meme.png")
+            width, height = _image_dimensions(image)
             content = MediaMessageEventContent(
                     msgtype=MessageType.IMAGE,
                     body=f"meme.png",
@@ -89,9 +106,13 @@ class Memegen(Plugin):
                     info=ImageInfo(
                         mimetype=headers['content-type'],
                         size=len(image),
+                        width=width,
+                        height=height,
                         thumbnail_url=ContentURI(f"{mxc_uri}"),
                         thumbnail_info=ThumbnailInfo(
                             mimetype=headers['content-type'],
+                            width=width,
+                            height=height,
                             size=len(image)
                             )
                         )
